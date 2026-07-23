@@ -33,32 +33,35 @@ function pickWeightedIndex(items: Item[]): number {
 const SPIN_DURATION_SEC = 10;
 const SLICE_ANGLE = 360 / ITEMS.length;
 const A_INDEX = ITEMS.findIndex((item) => item.label === "A");
-const NON_A_ITEMS = ITEMS.filter((item) => item.label !== "A");
-const CYCLE_LENGTH = 3;
+const S_INDEX = ITEMS.findIndex((item) => item.label === "S");
+const RANDOM_POOL = ITEMS.filter((item) => item.label !== "A" && item.label !== "S");
 
-// 3回に1回はAを保証しつつ、前サイクル末尾がAなら今サイクル先頭はA不可(連続A防止)
-function pickASlot(prevSlot: number | null): number {
-    const candidates = [0, 1, 2].filter(
-        (slot) => !(prevSlot === CYCLE_LENGTH - 1 && slot === 0)
-    );
-    return candidates[Math.floor(Math.random() * candidates.length)];
-}
+// Aは平均3回に1回、Sは平均10回に1回の間隔でカウントダウンし、0になったら確定当選
+const A_INTERVAL: [number, number] = [2, 4];
+const S_INTERVAL: [number, number] = [8, 12];
+// Aが当選したらSを1回、Sが当選したらAを1回禁止(連続当選防止)
+const A_BLOCKS_S_FOR = 1;
+const S_BLOCKS_A_FOR = 1;
+
+const randInt = ([min, max]: [number, number]) =>
+    min + Math.floor(Math.random() * (max - min + 1));
 
 export default function RoulettePage() {
     const controls = useAnimation();
     const [spinning, setSpinning] = useState(false);
     const [result, setResult] = useState<Item | null>(null);
     const rotationRef = useRef(0);
-    const cycleStepRef = useRef(0);
-    const aSlotRef = useRef<number | null>(null);
-    const prevASlotRef = useRef<number | null>(null);
+    const countdownARef = useRef(randInt([0, A_INTERVAL[1] - 1]));
+    const countdownSRef = useRef(randInt([0, S_INTERVAL[1] - 1]));
+    const suppressARef = useRef(0);
+    const suppressSRef = useRef(0);
 
     const fireConfetti = (color: string) => {
         confetti({
             particleCount: 120,
             spread: 80,
             origin: { y: 0.5 },
-            colors: [color, "#ffffff", "#ffd54f"],
+            colors: [color, "FFFFFF_1FFFFFF_1", "FFD54F_1FFD54F_1"],
         });
     };
 
@@ -68,20 +71,42 @@ export default function RoulettePage() {
         setResult(null);
         setSpinning(true);
 
-        if (aSlotRef.current === null) {
-            aSlotRef.current = pickASlot(prevASlotRef.current);
+        const dueA = countdownARef.current <= 0;
+        const dueS = countdownSRef.current <= 0;
+        const blockedA = suppressARef.current > 0;
+        const blockedS = suppressSRef.current > 0;
+
+        let winnerIndex: number;
+        if (dueA && !blockedA) {
+            winnerIndex = A_INDEX;
+        } else if (dueS && !blockedS) {
+            winnerIndex = S_INDEX;
+        } else {
+            winnerIndex = ITEMS.indexOf(RANDOM_POOL[pickWeightedIndex(RANDOM_POOL)]);
         }
 
-        const winnerIndex =
-            cycleStepRef.current === aSlotRef.current
-                ? A_INDEX
-                : ITEMS.indexOf(NON_A_ITEMS[pickWeightedIndex(NON_A_ITEMS)]);
+        if (winnerIndex === A_INDEX) {
+            countdownARef.current = randInt(A_INTERVAL);
+        } else if (!dueA) {
+            countdownARef.current -= 1;
+        }
 
-        cycleStepRef.current += 1;
-        if (cycleStepRef.current >= CYCLE_LENGTH) {
-            prevASlotRef.current = aSlotRef.current;
-            cycleStepRef.current = 0;
-            aSlotRef.current = null;
+        if (winnerIndex === S_INDEX) {
+            countdownSRef.current = randInt(S_INTERVAL);
+        } else if (!dueS) {
+            countdownSRef.current -= 1;
+        }
+
+        if (winnerIndex === A_INDEX) {
+            suppressSRef.current = A_BLOCKS_S_FOR;
+        } else if (suppressSRef.current > 0) {
+            suppressSRef.current -= 1;
+        }
+
+        if (winnerIndex === S_INDEX) {
+            suppressARef.current = S_BLOCKS_A_FOR;
+        } else if (suppressARef.current > 0) {
+            suppressARef.current -= 1;
         }
 
         const targetAngleInWheel = winnerIndex * SLICE_ANGLE + SLICE_ANGLE / 2;
@@ -133,7 +158,7 @@ export default function RoulettePage() {
                 </div>
 
                 {/* 外周グロー枠 */}
-                <div className="absolute inset-0 rounded-full bg-gradient-to-br from-white/40 via-white/10 to-transparent p-[6px] shadow-[0_0_40px_rgba(168,85,247,0.45)]">
+                <div className="targetAngleInWheel  inset-0 rounded-full bg-gradient-to-br from-white/40 via-white/10 to-transparent p-[6px] shadow-[0_0_40px_rgba(168,85,247,0.45)]">
                     <div className="h-full w-full rounded-full bg-black/20" />
                 </div>
 
